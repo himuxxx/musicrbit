@@ -190,16 +190,20 @@ def _resolve_sync(query: str, video: bool = False) -> tuple[str, str, bool]:
     info = None
     last_err: Exception | None = None
     for client in (None, "tv", "android", "ios"):
-        try:
-            attempt = dict(opts)
-            if client:
-                attempt["extractor_args"] = {"youtube": {"player_client": [client]}}
-            with yt_dlp.YoutubeDL(attempt) as ydl:
-                info = ydl.extract_info(query, download=False)
+        for fmt_try in (fmt, "best"):
+            try:
+                attempt = dict(opts)
+                attempt["format"] = fmt_try
+                if client:
+                    attempt["extractor_args"] = {"youtube": {"player_client": [client]}}
+                with yt_dlp.YoutubeDL(attempt) as ydl:
+                    info = ydl.extract_info(query, download=False)
+                break
+            except Exception as e:
+                last_err = e
+                info = None
+        if info is not None:
             break
-        except Exception as e:
-            last_err = e
-            info = None
     if info is None:
         raise last_err or ValueError("Link theke info pawa jay nai: " + query)
     if True:
