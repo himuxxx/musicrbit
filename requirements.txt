@@ -1,0 +1,11 @@
+# Shakib Music Bot - requirements
+# Install: pip install -r requirements.txt
+# NOTE: pyroblack = Pyrogram-er fork, 'pyrogram' name-e import hoy.
+# Tomar video bot-eo pyroblack use hoy - tai ekhane pyrogram alada
+# kore install koro na, duita eksathe conflict korbe.
+pyroblack
+py-tgcalls~=2.2.11
+pytgcrypto
+yt-dlp
+python-dotenv
+aiohttp

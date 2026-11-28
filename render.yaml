@@ -1,0 +1,21 @@
+# Render deploy - Web Service (free) + cronjob ping diye keep-alive
+# Render dashboard-e: New > Web Service > GitHub repo connect koro,
+# tarpor ei file-ta auto detect hobe. Env vars dashboard-e bosao.
+services:
+  - type: web
+    name: music-bot
+    env: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: STRING_SESSION
+        sync: false
+      - key: OWNER_ID
+        sync: false
