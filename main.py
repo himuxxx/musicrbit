@@ -74,6 +74,12 @@ from pyrogram import Client, filters  # noqa: E402  (pyroblack theke ashe, impor
 from pyrogram.types import Message  # noqa: E402
 from pytgcalls import PyTgCalls, types  # noqa: E402
 
+# Pyrogram Client loop dhore rakhe, tai Client bananor agei ekta loop set
+# korte hobe ar seshe sei loop-ei chalate hobe. asyncio.run() notun loop
+# banay bole "attached to a different loop" error ashe.
+loop = asyncio.new_event_loop()
+asyncio.set_event_loop(loop)
+
 bot = Client("music_bot", api_id=API_ID, api_hash=API_HASH, bot_token=BOT_TOKEN)
 assistant = Client(
     "music_assistant",
@@ -667,6 +673,6 @@ async def main():
 
 if __name__ == "__main__":
     try:
-        asyncio.run(main())
+        loop.run_until_complete(main())
     except KeyboardInterrupt:
         print("\nBondho kora holo.")
