@@ -299,7 +299,7 @@ async def play_track(chat_id: int, track: Track):
             audio_parameters=types.AudioQuality.STUDIO,
             audio_flags=types.MediaStream.Flags.REQUIRED,
             video_flags=types.MediaStream.Flags.REQUIRED,
-            video_parameters=types.raw.VideoParameters(width=854, height=480, frame_rate=20),
+            video_parameters=types.raw.VideoParameters(width=854, height=480, frame_rate=15),
             ffmpeg_parameters="-probesize 10M -analyzeduration 5M -fflags +genpts+igndts",
         )
     else:
