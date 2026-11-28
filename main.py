@@ -21,9 +21,11 @@ Config: .env file-e dao, token/chat-e dio na -
 """
 
 import asyncio
+import json
 import logging
 import os
 import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -257,7 +259,35 @@ async def ensure_assistant_in_chat(chat_id: int) -> bool:
         return False
 
 
+def _probe_sync(url: str) -> tuple[bool, bool]:
+    """ffprobe diye dekho link-e audio/video stream ache kina.
+    Returns: (has_audio, has_video). Link khula na gele ValueError."""
+    cmd = ["ffprobe", "-v", "error", "-show_streams", "-of", "json"]
+    if url.startswith("http://") or url.startswith("https://"):
+        cmd += ["-user_agent", "Mozilla/5.0"]
+    cmd.append(url)
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=25)
+    if out.returncode != 0:
+        detail = (out.stderr or "").strip().splitlines()
+        raise ValueError(detail[-1] if detail else "ffprobe fail")
+    data = json.loads(out.stdout or "{}")
+    kinds = {s.get("codec_type") for s in data.get("streams", [])}
+    return ("audio" in kinds, "video" in kinds)
+
+
 async def play_track(chat_id: int, track: Track):
+    # Bajche bolar age link-ta sotti khule kina check koro,
+    # na hole false Bajche diye stream chupchap bondho hoye jay.
+    try:
+        has_audio, has_video = await asyncio.to_thread(_probe_sync, track.url)
+    except Exception as e:
+        log.warning("Probe fail (%s): %s", track.title, e)
+        raise ValueError(f"Link theke stream pawa jay nai: {e}")
+    log.info("Probe ok: %s audio=%s video=%s", track.title, has_audio, has_video)
+    if track.is_video and not has_video:
+        raise ValueError("Ei link-e video stream nai, audio-only link mone hocche.")
+    if not has_audio and not has_video:
+        raise ValueError("Ei link-e audio/video kono stream-i pawa jay nai.")
     st = get_state(chat_id)
     st["current"] = track
     st["playing"] = True
@@ -268,7 +298,7 @@ async def play_track(chat_id: int, track: Track):
             media_path=track.url,
             audio_parameters=types.AudioQuality.STUDIO,
             audio_flags=types.MediaStream.Flags.REQUIRED,
-            video_flags=types.MediaStream.Flags.AUTO_DETECT,
+            video_flags=types.MediaStream.Flags.REQUIRED,
             video_parameters=types.raw.VideoParameters(width=854, height=480, frame_rate=20),
             ffmpeg_parameters="-probesize 10M -analyzeduration 5M -fflags +genpts+igndts",
         )
@@ -293,6 +323,7 @@ async def play_track(chat_id: int, track: Track):
                 stream=stream,
                 config=types.GroupCallConfig(auto_start=True),
             )
+            log.info("Stream start: chat=%s title=%s video=%s", chat_id, track.title, track.is_video)
             return
         except Exception as e:
             msg = str(e)
@@ -338,6 +369,7 @@ async def play_next(chat_id: int):
 async def _on_update(_, update: types.Update):
     try:
         if isinstance(update, types.StreamEnded):
+            log.info("StreamEnded: chat=%s type=%s", update.chat_id, update.stream_type)
             if update.stream_type == types.StreamEnded.Type.AUDIO:
                 asyncio.create_task(play_next(update.chat_id))
         elif isinstance(update, types.ChatUpdate):
