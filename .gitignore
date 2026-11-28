@@ -1,0 +1,12 @@
+# Secret / local file — GitHub-e kokhono dio na
+.env
+cookies.txt
+*.session
+*.session-journal
+music_bot.session
+
+# Python cache / local
+__pycache__/
+*.pyc
+.venv/
+venv/
