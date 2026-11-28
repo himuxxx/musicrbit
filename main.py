@@ -402,11 +402,11 @@ async def play_track(chat_id: int, track: Track):
     if track.is_video:
         stream = types.MediaStream(
             media_path=track.url,
-            audio_parameters=types.AudioQuality.MEDIUM,
+            audio_parameters=types.AudioQuality.LOW,
             audio_flags=types.MediaStream.Flags.REQUIRED,
             video_flags=types.MediaStream.Flags.REQUIRED,
-            video_parameters=types.raw.VideoParameters(width=640, height=360, frame_rate=15),
-            ffmpeg_parameters="-probesize 10M -analyzeduration 5M -fflags +genpts+igndts",
+            video_parameters=types.raw.VideoParameters(width=640, height=360, frame_rate=12),
+            ffmpeg_parameters="-probesize 10M -analyzeduration 5M -fflags +genpts -vsync cfr",
         )
     else:
         stream = types.MediaStream(
