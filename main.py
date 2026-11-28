@@ -71,6 +71,7 @@ URL_RE = re.compile(r"https?://\S+")
 
 # ---------------------------------------------------------------- imports (config-er pore, jate missing config agei dhora pore)
 from pyrogram import Client, filters  # noqa: E402  (pyroblack theke ashe, import name pyrogram)
+from pyrogram.enums import ParseMode  # noqa: E402
 from pyrogram.types import Message  # noqa: E402
 from pytgcalls import PyTgCalls, types  # noqa: E402
 
@@ -315,17 +316,17 @@ async def play_next(chat_id: int):
         except Exception:
             pass
         try:
-            await bot.send_message(chat_id, "⏹ Queue sesh — VC theke beriye gelam.")
+            await bot.send_message(chat_id, "⏹ Queue sesh — VC theke beriye gelam.", parse_mode=ParseMode.DISABLED)
         except Exception:
             pass
         return
     nxt = st["queue"].pop(0)
     try:
         await play_track(chat_id, nxt)
-        await bot.send_message(chat_id, f"▶️ Bajche: **{nxt.title}**\n@{nxt.requested_by}")
+        await bot.send_message(chat_id, f"▶️ Bajche: {nxt.title}\n@{nxt.requested_by}", parse_mode=ParseMode.DISABLED)
     except Exception as e:
         log.warning("Next track play fail (%s): %s", chat_id, e)
-        await bot.send_message(chat_id, f"❌ Bajate parlam na: {nxt.title}\n`{e}`")
+        await bot.send_message(chat_id, f"❌ Bajate parlam na: {nxt.title}\n{e}", parse_mode=ParseMode.DISABLED)
         await play_next(chat_id)
 
 
@@ -394,7 +395,12 @@ async def reply(msg: Message, text: str):
     try:
         await msg.reply_text(text)
     except Exception:
-        await bot.send_message(msg.chat.id, text)
+        # Markdown entity-te gondogol hole (ENTITY_BOUNDS_INVALID)
+        # plain text hisebe pathao, jate reply-ta ontoto jay.
+        try:
+            await msg.reply_text(text, parse_mode=ParseMode.DISABLED)
+        except Exception:
+            await bot.send_message(msg.chat.id, text, parse_mode=ParseMode.DISABLED)
 
 
 async def need_owner(msg: Message) -> bool:
@@ -407,7 +413,7 @@ async def need_owner(msg: Message) -> bool:
 async def need_group(msg: Message) -> bool:
     if msg.chat.type in ("group", "supergroup", "channel"):
         return True
-    await reply(msg, "ℹ️ Gaan bajate group/channel-e giye command dao — private-e bajbe na.\nGroup-e: `/play <link>`")
+    await reply(msg, "ℹ️ Gaan bajate group/channel-e giye command dao — private-e bajbe na.\nGroup-e: /play link")
     return False
 
 
