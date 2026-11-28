@@ -147,12 +147,15 @@ def _resolve_sync(query: str, video: bool = False) -> tuple[str, str, bool]:
     if is_url and ".m3u8" in decoded:
         # Proxy link-e asol .m3u8 query-r vitore thake, tai decoded-e khujo.
         title = decoded.rsplit("/", 1)[-1].split("?")[0] or "HLS stream"
-        if video:
+        # Proxy-wrapped link-e variant selection koro na — yt-dlp direct
+        # variant URL dile proxy-r header/token haray, ffmpeg segment pai na.
+        path_only = query.lower().split("?")[0]
+        if video and path_only.endswith(".m3u8"):
             # Master playlist theke 480p variant nao — na hole ffmpeg sobcheye
             # boro variant decode kore Render free CPU-te lag kore.
             try:
                 opts = {
-                    "format": "best[height<=480]/best",
+                    "format": "best[height<=360]/best[height<=480]/best",
                     "noplaylist": True,
                     "quiet": True,
                     "no_warnings": True,
@@ -168,7 +171,7 @@ def _resolve_sync(query: str, video: bool = False) -> tuple[str, str, bool]:
         return title, query, False
 
     # Video hole 480p-er beshi neio na, audio hole best audio nao
-    fmt = "bestvideo[height<=480]+bestaudio/best[height<=480]/best" if video else "bestaudio/best"
+    fmt = "bestvideo[height<=360]+bestaudio/best[height<=360]/best[height<=480]/best" if video else "bestaudio/best"
     opts = {
         "format": fmt,
         "noplaylist": True,
@@ -317,7 +320,7 @@ async def play_track(chat_id: int, track: Track):
             audio_parameters=types.AudioQuality.MEDIUM,
             audio_flags=types.MediaStream.Flags.REQUIRED,
             video_flags=types.MediaStream.Flags.REQUIRED,
-            video_parameters=types.raw.VideoParameters(width=854, height=480, frame_rate=12),
+            video_parameters=types.raw.VideoParameters(width=640, height=360, frame_rate=15),
             ffmpeg_parameters="-probesize 10M -analyzeduration 5M -fflags +genpts+igndts",
         )
     else:
@@ -458,10 +461,8 @@ async def reply(msg: Message, text: str):
 
 
 async def need_owner(msg: Message) -> bool:
-    if is_owner(msg.from_user.id if msg.from_user else None):
-        return True
-    await reply(msg, "⛔ Ei command shudhu owner chalate parbe.")
-    return False
+    # Admin (OWNER_ID) chara karo command-e bot sara dibe na.
+    return is_owner(msg.from_user.id if msg.from_user else None)
 
 
 def _enum_text(value) -> str:
@@ -480,17 +481,23 @@ async def need_group(msg: Message) -> bool:
 # ---------------------------------------------------------------- handlers
 @bot.on_message(filters.command("start") & filters.private)
 async def cmd_start(_, msg: Message):
+    if not is_owner(msg.from_user.id if msg.from_user else None):
+        return
     await reply(msg, START_TEXT)
 
 
 @bot.on_message(filters.command("id"))
 async def cmd_id(_, msg: Message):
+    if not is_owner(msg.from_user.id if msg.from_user else None):
+        return
     uid = msg.from_user.id if msg.from_user else 0
     await reply(msg, f"👤 Tomar ID: `{uid}`\n💬 Chat ID: `{msg.chat.id}`\n\nOWNER_ID-e tomar ID-ta bosao.")
 
 
 @bot.on_message(filters.command("help"))
 async def cmd_help(_, msg: Message):
+    if not is_owner(msg.from_user.id if msg.from_user else None):
+        return
     await reply(msg, HELP_TEXT)
 
 
