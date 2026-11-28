@@ -139,8 +139,12 @@ def _resolve_sync(query: str, video: bool = False) -> tuple[str, str, bool]:
     # m3u8 (HLS) holeo sorasori stream koro - ffmpeg HLS bujhe.
     # yt-dlp diye ghurale variant bodle jay, tai direct-i valo.
     # Age ei path-e yt-dlp cholto, ekhon direct.
-    if is_url and low.endswith(".m3u8"):
-        title = low.rsplit("/", 1)[-1] or "HLS stream"
+    from urllib.parse import unquote
+
+    decoded = unquote(query.lower())
+    if is_url and ".m3u8" in decoded:
+        # Proxy link-e asol .m3u8 query-r vitore thake, tai decoded-e khujo.
+        title = decoded.rsplit("/", 1)[-1].split("?")[0] or "HLS stream"
         return title, query, False
 
     # Video hole 480p-er beshi neio na, audio hole best audio nao
@@ -195,7 +199,7 @@ async def resolve_track(query: str, requested_by: str, video: bool = False) -> T
     source = "direct" if query.startswith("http") else "search"
     if "youtube.com" in query or "youtu.be" in query:
         source = "youtube"
-    if query.lower().split("?")[0].endswith(".m3u8"):
+    if ".m3u8" in query.lower():
         source = "m3u8"
     # /playvideo dile video hisebe bajao, /play dile audio-only
     return Track(title=title, url=url, source=source, requested_by=requested_by, is_video=video)
@@ -239,7 +243,7 @@ async def ensure_assistant_in_chat(chat_id: int) -> bool:
     """Assistant VC-te join korte parle chat-e thakte hobe."""
     try:
         member = await assistant.get_chat_member(chat_id, "me")
-        if member.status in ("member", "administrator", "owner", "creator"):
+        if str(getattr(member.status, "value", member.status)).lower().rsplit(".", 1)[-1] in ("member", "administrator", "owner", "creator"):
             return True
     except Exception:
         pass
@@ -410,8 +414,14 @@ async def need_owner(msg: Message) -> bool:
     return False
 
 
+def _enum_text(value) -> str:
+    # Pyrogram 3-e chat.type / member.status string na, Enum.
+    # Enum hole tar value nao, na hole string hisebe nao.
+    return str(getattr(value, "value", value)).lower().rsplit(".", 1)[-1]
+
+
 async def need_group(msg: Message) -> bool:
-    if msg.chat.type in ("group", "supergroup", "channel"):
+    if _enum_text(msg.chat.type) in ("group", "supergroup", "channel"):
         return True
     await reply(msg, "ℹ️ Gaan bajate group/channel-e giye command dao — private-e bajbe na.\nGroup-e: /play link")
     return False
