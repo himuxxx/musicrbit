@@ -147,6 +147,23 @@ def _resolve_sync(query: str, video: bool = False) -> tuple[str, str, bool]:
     if is_url and ".m3u8" in decoded:
         # Proxy link-e asol .m3u8 query-r vitore thake, tai decoded-e khujo.
         title = decoded.rsplit("/", 1)[-1].split("?")[0] or "HLS stream"
+        if video:
+            # Master playlist theke 480p variant nao — na hole ffmpeg sobcheye
+            # boro variant decode kore Render free CPU-te lag kore.
+            try:
+                opts = {
+                    "format": "best[height<=480]/best",
+                    "noplaylist": True,
+                    "quiet": True,
+                    "no_warnings": True,
+                }
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(query, download=False)
+                    variant_url = info.get("url") or ""
+                    if variant_url:
+                        return info.get("title") or title, variant_url, True
+            except Exception:
+                pass
         return title, query, False
 
     # Video hole 480p-er beshi neio na, audio hole best audio nao
