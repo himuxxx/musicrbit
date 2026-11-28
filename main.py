@@ -161,6 +161,7 @@ def _resolve_sync(query: str, video: bool = False) -> tuple[str, str, bool]:
                     info = ydl.extract_info(query, download=False)
                     variant_url = info.get("url") or ""
                     if variant_url:
+                        log.info("HLS variant: height=%s format=%s", info.get("height"), info.get("format_id"))
                         return info.get("title") or title, variant_url, True
             except Exception:
                 pass
@@ -313,10 +314,10 @@ async def play_track(chat_id: int, track: Track):
     if track.is_video:
         stream = types.MediaStream(
             media_path=track.url,
-            audio_parameters=types.AudioQuality.STUDIO,
+            audio_parameters=types.AudioQuality.MEDIUM,
             audio_flags=types.MediaStream.Flags.REQUIRED,
             video_flags=types.MediaStream.Flags.REQUIRED,
-            video_parameters=types.raw.VideoParameters(width=854, height=480, frame_rate=15),
+            video_parameters=types.raw.VideoParameters(width=854, height=480, frame_rate=12),
             ffmpeg_parameters="-probesize 10M -analyzeduration 5M -fflags +genpts+igndts",
         )
     else:
