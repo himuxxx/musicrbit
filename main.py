@@ -183,10 +183,26 @@ def _resolve_sync(query: str, video: bool = False) -> tuple[str, str, bool]:
     # YouTube majhe majhe bot-check chay ("Sign in to confirm you're not a bot").
     # cookies.txt thakle yt-dlp oita use korbe — YouTube theke export kore
     # cookies.txt file-ta bot-er folder-e rakhlei hobe.
-    if Path("cookies.txt").exists():
-        opts["cookiefile"] = "cookies.txt"
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(query, download=False)
+    cookiefile = _cookies_file()
+    if cookiefile:
+        opts["cookiefile"] = cookiefile
+    # YouTube majhe majhe ek client-e player response dey na — onno client try koro.
+    info = None
+    last_err: Exception | None = None
+    for client in (None, "tv", "android", "ios"):
+        try:
+            attempt = dict(opts)
+            if client:
+                attempt["extractor_args"] = {"youtube": {"player_client": [client]}}
+            with yt_dlp.YoutubeDL(attempt) as ydl:
+                info = ydl.extract_info(query, download=False)
+            break
+        except Exception as e:
+            last_err = e
+            info = None
+    if info is None:
+        raise last_err or ValueError("Link theke info pawa jay nai: " + query)
+    if True:
         # search hole entries theke prothom-ta nao
         if "entries" in info and info["entries"]:
             info = info["entries"][0]
@@ -243,6 +259,71 @@ def _fetch_m3u_sync(m3u_url: str) -> list[str]:
             if line not in urls:
                 urls.append(line)
     return urls
+
+
+def _is_youtube_playlist(query: str) -> bool:
+    q = query.lower()
+    if "youtube.com" not in q and "youtu.be" not in q:
+        return False
+    # watch?v=...&list=... hole single video hisebe bajao, playlist na.
+    if "watch?v=" in q or "youtu.be/" in q:
+        return False
+    return "list=" in q or "/playlist" in q
+
+
+def _cookies_file() -> str | None:
+    """Render env-e YOUTUBE_COOKIES_B64 thakle cookies.txt baniye path dao."""
+    if Path("cookies.txt").exists():
+        return "cookies.txt"
+    raw = os.getenv("YOUTUBE_COOKIES_B64", "")
+    if raw:
+        try:
+            import base64
+
+            Path("cookies.txt").write_bytes(base64.b64decode(raw))
+            return "cookies.txt"
+        except Exception:
+            return None
+    return None
+
+
+def _fetch_playlist_sync(query: str) -> list[str]:
+    """YouTube playlist theke prothom 10 ta video link ber koro.
+    Full extraction-e Render theke 403 ashe, tai flat + tv client use hoy."""
+    import yt_dlp
+
+    opts = {
+        "extract_flat": True,
+        "playlistend": 10,
+        "quiet": True,
+        "no_warnings": True,
+        "extractor_args": {"youtube": {"player_client": ["tv", "android", "web"]}},
+    }
+    cookiefile = _cookies_file()
+    if cookiefile:
+        opts["cookiefile"] = cookiefile
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(query, download=False)
+    urls: list[str] = []
+    for entry in (info.get("entries") or []):
+        if not entry:
+            continue
+        vid = entry.get("id")
+        url = entry.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else "")
+        if url and url not in urls:
+            urls.append(url)
+    return urls
+
+
+async def resolve_playlist_tracks(query: str, requested_by: str, video: bool = False) -> list[Track]:
+    urls = await asyncio.to_thread(_fetch_playlist_sync, query)
+    tracks: list[Track] = []
+    for u in urls:
+        try:
+            tracks.append(await resolve_track(u, requested_by, video=video))
+        except Exception as e:
+            log.warning("Playlist vitore link skip (%s): %s", u, e)
+    return tracks
 
 
 async def resolve_m3u_tracks(m3u_url: str, requested_by: str, video: bool = False) -> list[Track]:
@@ -561,6 +642,32 @@ async def cmd_play(_, msg: Message):
         try:
             await play_track(chat_id, first)
             await reply(msg, f"▶️ Bajche: **{first.title}**\n📋 m3u theke aro {len(tracks)} ta queue-e ache.")
+        except Exception as e:
+            await reply(msg, f"❌ VC-te bajate parlam na.\n`{e}`")
+        return
+    # YouTube playlist hole prothom 10 ta gaan queue hobe
+    if _is_youtube_playlist(query):
+        try:
+            tracks = await resolve_playlist_tracks(query, who, video=is_video_cmd)
+        except Exception as e:
+            await reply(msg, f"❌ Playlist khulte parlam na.\n`{e}`")
+            return
+        if not tracks:
+            await reply(msg, "❌ Playlist-e kono playable gaan pailam na.")
+            return
+        if not await ensure_assistant_in_chat(chat_id):
+            await reply(msg, "❌ Assistant-ke group-e dhukate parlam na. Assistant account-ke nije group-e add koro, tarpor abar try koro.")
+            return
+        st = get_state(chat_id)
+        if st["playing"] and st["current"]:
+            st["queue"].extend(tracks)
+            await reply(msg, f"➕ Playlist theke {len(tracks)} ta gaan queue-e add holo.")
+            return
+        first = tracks.pop(0)
+        st["queue"].extend(tracks)
+        try:
+            await play_track(chat_id, first)
+            await reply(msg, f"▶️ Bajche: **{first.title}**\n📋 Playlist theke aro {len(tracks)} ta queue-e ache.")
         except Exception as e:
             await reply(msg, f"❌ VC-te bajate parlam na.\n`{e}`")
         return
