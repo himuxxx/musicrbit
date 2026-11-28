@@ -107,7 +107,7 @@ STATE: dict[int, dict] = {}
 
 
 def get_state(chat_id: int) -> dict:
-    return STATE.setdefault(chat_id, {"queue": [], "current": None, "playing": False, "loop": False})
+    return STATE.setdefault(chat_id, {"queue": [], "current": None, "playing": False, "loop": False, "notify_chat": None})
 
 
 def is_owner(user_id: int | None) -> bool:
@@ -347,14 +347,20 @@ async def resolve_m3u_tracks(m3u_url: str, requested_by: str, video: bool = Fals
 
 
 # ---------------------------------------------------------------- playback
-async def ensure_assistant_in_chat(chat_id: int) -> bool:
-    """Assistant VC-te join korte parle chat-e thakte hobe."""
+async def ensure_assistant_in_chat(chat_id: int, channel: bool = False) -> bool:
+    """Assistant VC-te join korte parle chat-e thakte hobe.
+    Channel hole sudhu admin holei stream korte parbe."""
     try:
         member = await assistant.get_chat_member(chat_id, "me")
-        if str(getattr(member.status, "value", member.status)).lower().rsplit(".", 1)[-1] in ("member", "administrator", "owner", "creator"):
+        status = str(getattr(member.status, "value", member.status)).lower().rsplit(".", 1)[-1]
+        if channel:
+            return status in ("administrator", "owner", "creator")
+        if status in ("member", "administrator", "owner", "creator"):
             return True
     except Exception:
         pass
+    if channel:
+        return False
     # Bot admin hole invite link diye assistant-ke dhukao
     try:
         link = await bot.export_chat_invite_link(chat_id)
@@ -442,6 +448,7 @@ async def play_track(chat_id: int, track: Track):
 
 async def play_next(chat_id: int):
     st = get_state(chat_id)
+    notify = st.get("notify_chat") or chat_id
     if not st["queue"]:
         # 24/7 loop on thakle same track abar bajao, VC theke berio na
         if st.get("loop") and st.get("current"):
@@ -457,17 +464,17 @@ async def play_next(chat_id: int):
         except Exception:
             pass
         try:
-            await bot.send_message(chat_id, "⏹ Queue sesh — VC theke beriye gelam.", parse_mode=ParseMode.DISABLED)
+            await bot.send_message(notify, "⏹ Queue sesh — VC theke beriye gelam.", parse_mode=ParseMode.DISABLED)
         except Exception:
             pass
         return
     nxt = st["queue"].pop(0)
     try:
         await play_track(chat_id, nxt)
-        await bot.send_message(chat_id, f"▶️ Bajche: {nxt.title}\n@{nxt.requested_by}", parse_mode=ParseMode.DISABLED)
+        await bot.send_message(notify, f"▶️ Bajche: {nxt.title}\n@{nxt.requested_by}", parse_mode=ParseMode.DISABLED)
     except Exception as e:
         log.warning("Next track play fail (%s): %s", chat_id, e)
-        await bot.send_message(chat_id, f"❌ Bajate parlam na: {nxt.title}\n{e}", parse_mode=ParseMode.DISABLED)
+        await bot.send_message(notify, f"❌ Bajate parlam na: {nxt.title}\n{e}", parse_mode=ParseMode.DISABLED)
         await play_next(chat_id)
 
 
@@ -563,6 +570,27 @@ async def need_group(msg: Message) -> bool:
     return False
 
 
+_target_cache: dict[int, int] = {}
+
+
+async def stream_target(msg: Message) -> int:
+    """Group-er linked channel thakle channel live stream-e bajao,
+    na hole group VC-tei bajao."""
+    gid = msg.chat.id
+    if gid in _target_cache:
+        return _target_cache[gid]
+    target = gid
+    try:
+        full = await bot.get_chat(gid)
+        linked = getattr(full, "linked_chat", None)
+        if linked is not None and _enum_text(linked.type) == "channel":
+            target = linked.id
+    except Exception:
+        pass
+    _target_cache[gid] = target
+    return target
+
+
 # ---------------------------------------------------------------- handlers
 @bot.on_message(filters.command("start") & filters.private)
 async def cmd_start(_, msg: Message):
@@ -592,7 +620,10 @@ async def cmd_play(_, msg: Message):
         return
     if not await need_group(msg):
         return
-    chat_id = msg.chat.id
+    chat_id = await stream_target(msg)
+    is_channel = chat_id != msg.chat.id
+    get_state(chat_id)["notify_chat"] = msg.chat.id
+    ensure_fail = ("❌ Assistant-ke channel admin dao (Manage Voice Chats shoho), tarpor abar try koro." if is_channel else "❌ Assistant-ke group-e dhukate parlam na. Assistant account-ke nije group-e add koro, tarpor abar try koro.")
     who = (msg.from_user.username or str(msg.from_user.id)) if msg.from_user else "?"
     is_video_cmd = (msg.text or "").strip().startswith("/playvideo")
 
@@ -633,8 +664,8 @@ async def cmd_play(_, msg: Message):
         if not tracks:
             await reply(msg, "❌ m3u file-er vitore kono playable link pailam na.")
             return
-        if not await ensure_assistant_in_chat(chat_id):
-            await reply(msg, "❌ Assistant-ke group-e dhukate parlam na. Assistant account-ke nije group-e add koro, tarpor abar try koro.")
+        if not await ensure_assistant_in_chat(chat_id, channel=is_channel):
+            await reply(msg, ensure_fail)
             return
         st = get_state(chat_id)
         if st["playing"] and st["current"]:
@@ -659,8 +690,8 @@ async def cmd_play(_, msg: Message):
         if not tracks:
             await reply(msg, "❌ Playlist-e kono playable gaan pailam na.")
             return
-        if not await ensure_assistant_in_chat(chat_id):
-            await reply(msg, "❌ Assistant-ke group-e dhukate parlam na. Assistant account-ke nije group-e add koro, tarpor abar try koro.")
+        if not await ensure_assistant_in_chat(chat_id, channel=is_channel):
+            await reply(msg, ensure_fail)
             return
         st = get_state(chat_id)
         if st["playing"] and st["current"]:
@@ -680,8 +711,8 @@ async def cmd_play(_, msg: Message):
     except Exception as e:
         await reply(msg, f"❌ Link theke gaan ber korte parlam na.\n`{e}`")
         return
-    if not await ensure_assistant_in_chat(chat_id):
-        await reply(msg, "❌ Assistant-ke group-e dhukate parlam na. Assistant account-ke nije group-e add koro, tarpor abar try koro.")
+    if not await ensure_assistant_in_chat(chat_id, channel=is_channel):
+        await reply(msg, ensure_fail)
         return
     st = get_state(chat_id)
     if st["playing"] and st["current"]:
@@ -714,9 +745,10 @@ async def plain_link_play(_, msg: Message):
 async def cmd_pause(_, msg: Message):
     if not await need_owner(msg):
         return
+    target = await stream_target(msg)
     try:
-        await calls.pause(msg.chat.id)
-        get_state(msg.chat.id)["playing"] = False
+        await calls.pause(target)
+        get_state(target)["playing"] = False
         await reply(msg, "⏸ Pause kora holo.")
     except Exception as e:
         await reply(msg, f"❌ Pause hoy nai: `{e}`")
@@ -726,9 +758,10 @@ async def cmd_pause(_, msg: Message):
 async def cmd_resume(_, msg: Message):
     if not await need_owner(msg):
         return
+    target = await stream_target(msg)
     try:
-        await calls.resume(msg.chat.id)
-        get_state(msg.chat.id)["playing"] = True
+        await calls.resume(target)
+        get_state(target)["playing"] = True
         await reply(msg, "▶️ Abar cholche.")
     except Exception as e:
         await reply(msg, f"❌ Resume hoy nai: `{e}`")
@@ -739,19 +772,20 @@ async def cmd_skip(_, msg: Message):
     if not await need_owner(msg):
         return
     await reply(msg, "⏭ Skip korchi...")
-    await play_next(msg.chat.id)
+    await play_next(await stream_target(msg))
 
 
 @bot.on_message(filters.command(["stop", "end"]) & filters.group)
 async def cmd_stop(_, msg: Message):
     if not await need_owner(msg):
         return
-    st = get_state(msg.chat.id)
+    target = await stream_target(msg)
+    st = get_state(target)
     st["queue"].clear()
     st["current"] = None
     st["playing"] = False
     try:
-        await calls.leave_call(msg.chat.id, close=False)
+        await calls.leave_call(target, close=False)
     except Exception:
         pass
     await reply(msg, "⏹ Bondho kora holo, queue clear.")
@@ -759,7 +793,7 @@ async def cmd_stop(_, msg: Message):
 
 @bot.on_message(filters.command("queue") & filters.group)
 async def cmd_queue(_, msg: Message):
-    st = get_state(msg.chat.id)
+    st = get_state(await stream_target(msg))
     lines = []
     if st["current"]:
         lines.append(f"▶️ Bajche: **{st['current'].title}**")
@@ -773,7 +807,7 @@ async def cmd_queue(_, msg: Message):
 async def cmd_loop(_, msg: Message):
     if not await need_owner(msg):
         return
-    st = get_state(msg.chat.id)
+    st = get_state(await stream_target(msg))
     st["loop"] = not st.get("loop", False)
     await reply(msg, f"🔁 Loop {'ON — sesh hole same-ta abar bajbe (24/7).' if st['loop'] else 'OFF.'}")
 
@@ -782,8 +816,11 @@ async def cmd_loop(_, msg: Message):
 async def cmd_joinvc(_, msg: Message):
     if not await need_owner(msg):
         return
-    if await ensure_assistant_in_chat(msg.chat.id):
-        await reply(msg, "✅ Assistant group-e ache. /play dile VC-te join kore bajabe.")
+    target = await stream_target(msg)
+    if await ensure_assistant_in_chat(target, channel=(target != msg.chat.id)):
+        await reply(msg, "✅ Assistant ache. /play dile VC-te join kore bajabe.")
+    elif target != msg.chat.id:
+        await reply(msg, "❌ Assistant-ke channel admin dao (Manage Voice Chats shoho).")
     else:
         await reply(msg, "❌ Assistant-ke group-e dhukate parlam na — nije add koro.")
 
@@ -792,11 +829,12 @@ async def cmd_joinvc(_, msg: Message):
 async def cmd_leavevc(_, msg: Message):
     if not await need_owner(msg):
         return
+    target = await stream_target(msg)
     try:
-        await calls.leave_call(msg.chat.id, close=False)
+        await calls.leave_call(target, close=False)
     except Exception:
         pass
-    get_state(msg.chat.id)["playing"] = False
+    get_state(target)["playing"] = False
     await reply(msg, "👋 Assistant VC theke beriye gelo.")
 
 
@@ -810,7 +848,7 @@ async def cmd_volume(_, msg: Message):
         return
     vol = max(1, min(200, int(parts[1].strip())))
     try:
-        await calls.change_volume_call(msg.chat.id, vol)
+        await calls.change_volume_call(await stream_target(msg), vol)
         await reply(msg, f"🔊 Volume: {vol}")
     except Exception as e:
         await reply(msg, f"❌ Volume change hoy nai: `{e}`")
